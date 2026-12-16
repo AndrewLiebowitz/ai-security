@@ -89,8 +89,13 @@ run "local_mode_wif_resources" {
   }
 
   assert {
-    condition     = length(google_project_iam_member.cloud_run_job_caller_binding) == 0
-    error_message = "Cloud Run caller role binding must not be created in local mode."
+    condition     = length(google_cloud_run_v2_job_iam_member.cloud_run_job_executor) == 0
+    error_message = "Cloud Run job executor role binding must not be created in local mode."
+  }
+
+  assert {
+    condition     = length(google_project_iam_member.cloud_run_viewer) == 0
+    error_message = "Project-level Cloud Run viewer role binding must not be created in local mode."
   }
 
   assert {
@@ -117,11 +122,11 @@ run "cloud_run_execution_mode_iam" {
   }
 
   variables {
-    execution_mode          = "cloud_run"
-    gcs_transit_bucket_name = "cm-transit-bucket"
-    cloud_run_runtime_sa_emails = [
-      "codemender-runner-sa@test-codemender-project.iam.gserviceaccount.com",
-    ]
+    execution_mode              = "cloud_run"
+    gcs_transit_bucket_name     = "cm-transit-bucket"
+    cloud_run_job_name          = "codemender-runner"
+    cloud_run_job_location      = "us-central1"
+    cloud_run_runtime_sa_emails = ["codemender-runner-sa@test-codemender-project.iam.gserviceaccount.com"]
   }
 
   assert {
@@ -150,8 +155,13 @@ run "cloud_run_execution_mode_iam" {
   }
 
   assert {
-    condition     = length(google_project_iam_member.cloud_run_job_caller_binding) == 1 && google_project_iam_member.cloud_run_job_caller_binding[0].role == "roles/run.developer"
-    error_message = "Predefined roles/run.developer must be bound to the WIF Service Account in cloud_run mode."
+    condition     = length(google_cloud_run_v2_job_iam_member.cloud_run_job_executor) == 1 && google_cloud_run_v2_job_iam_member.cloud_run_job_executor[0].role == "roles/run.jobsExecutorWithOverrides" && google_cloud_run_v2_job_iam_member.cloud_run_job_executor[0].name == "codemender-runner" && google_cloud_run_v2_job_iam_member.cloud_run_job_executor[0].location == "us-central1"
+    error_message = "Job-scoped roles/run.jobsExecutorWithOverrides must be bound to the WIF Service Account on the target Cloud Run Job in cloud_run mode."
+  }
+
+  assert {
+    condition     = length(google_project_iam_member.cloud_run_viewer) == 1 && google_project_iam_member.cloud_run_viewer[0].role == "roles/run.viewer" && google_project_iam_member.cloud_run_viewer[0].project == "test-codemender-project"
+    error_message = "Project-level roles/run.viewer must be bound to the WIF Service Account for Cloud Run operation polling in cloud_run mode."
   }
 
   assert {
@@ -193,10 +203,42 @@ run "cloud_run_mode_requires_gcs_transit_bucket_name" {
   variables {
     execution_mode          = "cloud_run"
     gcs_transit_bucket_name = ""
+    cloud_run_job_name      = "codemender-runner"
+    cloud_run_job_location  = "us-central1"
   }
 
   expect_failures = [
     var.gcs_transit_bucket_name,
+  ]
+}
+
+run "cloud_run_mode_requires_cloud_run_job_name" {
+  command = plan
+
+  variables {
+    execution_mode          = "cloud_run"
+    gcs_transit_bucket_name = "cm-transit-bucket"
+    cloud_run_job_name      = ""
+    cloud_run_job_location  = "us-central1"
+  }
+
+  expect_failures = [
+    var.cloud_run_job_name,
+  ]
+}
+
+run "cloud_run_mode_requires_cloud_run_job_location" {
+  command = plan
+
+  variables {
+    execution_mode          = "cloud_run"
+    gcs_transit_bucket_name = "cm-transit-bucket"
+    cloud_run_job_name      = "codemender-runner"
+    cloud_run_job_location  = ""
+  }
+
+  expect_failures = [
+    var.cloud_run_job_location,
   ]
 }
 

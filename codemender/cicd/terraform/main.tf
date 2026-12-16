@@ -107,6 +107,8 @@ module "wif" {
   gcp_wif_provider_id         = local.wif_host_names[each.key].wif_provider_id
   execution_mode              = var.execution_mode
   gcs_transit_bucket_name     = local.effective_gcs_transit_bucket_name
+  cloud_run_job_name          = local.effective_cloud_run_job_name
+  cloud_run_job_location      = var.gcp_region
   cloud_run_runtime_sa_emails = local.effective_cloud_run_runtime_sa_emails
   oidc_issuer_uri             = local.host_oidc[each.key].oidc_issuer_uri
   oidc_attribute_mapping      = local.host_oidc[each.key].oidc_attribute_mapping

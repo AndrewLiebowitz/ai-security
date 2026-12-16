@@ -70,6 +70,7 @@ _MAKE_ENV_VARS = (
     "GCP_REGION",
     "RESOURCE_PREFIX",
     "CLOUDRUN_JOB",
+    "CLOUDBUILD_SA",
     "IMAGE_TAG",
     "CM_VERSION",
     "RUNNER_IMAGE",
@@ -870,6 +871,8 @@ class TestPackagingAndDockerContract(unittest.TestCase):
     self.assertEqual(deploy_default.returncode, 0, msg=deploy_default.stderr)
     self.assertIn(
         "gcloud builds submit --config=cloudbuild.yaml --project=my-gcp-proj"
+        " --service-account=projects/my-gcp-proj/serviceAccounts/"
+        "custom-prefix-cloudbuild-sa@my-gcp-proj.iam.gserviceaccount.com"
         " --substitutions=_REGION=us-west1,_REPO_NAME=custom-prefix-runner,"
         f"_IMAGE_TAG={short_sha},_JOB_NAME=custom-prefix-runner,"
         "_CM_VERSION= .",
@@ -1216,6 +1219,8 @@ class TestPackagingAndDockerContract(unittest.TestCase):
                 "submit",
                 "--config=cloudbuild.yaml",
                 "--project=my-gcp-proj",
+                "--service-account=projects/my-gcp-proj/serviceAccounts/"
+                "custom-prefix-cloudbuild-sa@my-gcp-proj.iam.gserviceaccount.com",
                 "--substitutions=_REGION=us-west1,"
                 "_REPO_NAME=custom-prefix-runner,_IMAGE_TAG=test-tag,"
                 f"_JOB_NAME=custom-prefix-runner,_CM_VERSION={expected_ver}",
