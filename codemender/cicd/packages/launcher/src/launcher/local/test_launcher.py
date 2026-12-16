@@ -1710,5 +1710,158 @@ class TestCloudRunLauncher(unittest.TestCase):
     )
 
 
+class TestLocalDockerRunIsolatedHardening(unittest.TestCase):
+  """Verifies symlink validation, .git/hooks exclusion, and .git/config sanitization in run_isolated."""
+
+  def test_run_isolated_rejects_escaping_symlink(self):
+    launcher = LocalDockerLauncher(image="cm:test")
+    with tempfile.TemporaryDirectory() as tmp:
+      outside = os.path.join(tmp, "outside.txt")
+      with open(outside, "w", encoding="utf-8") as f:
+        f.write("secret")
+      ws = os.path.join(tmp, "ws")
+      os.makedirs(ws)
+      os.symlink(outside, os.path.join(ws, "escape.txt"))
+      task = ParallelTask(key="t1", command="fix", args=())
+      res = launcher.run_isolated(task, src_workspace=ws, temp_root=tmp)
+      self.assertFalse(res.ok)
+      self.assertIn("Could not stage task folder", res.error)
+
+  def test_run_isolated_excludes_git_hooks_and_sanitizes_git_config(self):
+    launcher = LocalDockerLauncher(image="cm:test")
+    captured: dict = {}
+
+    def _fake_run(argv, **kwargs):
+      del kwargs
+      for flag in argv:
+        if flag.endswith(":/workspace"):
+          staged_ws = flag[: -len(":/workspace")]
+          captured["hooks_exists"] = os.path.exists(
+              os.path.join(staged_ws, ".git", "hooks")
+          )
+          cfg_path = os.path.join(staged_ws, ".git", "config")
+          captured["git_config"] = (
+              open(cfg_path, encoding="utf-8").read()
+              if os.path.isfile(cfg_path)
+              else ""
+          )
+      return MagicMock(returncode=0, stdout=b"")
+
+    with tempfile.TemporaryDirectory() as tmp:
+      ws = os.path.join(tmp, "ws")
+      os.makedirs(os.path.join(ws, ".git", "hooks"))
+      with open(
+          os.path.join(ws, ".git", "hooks", "post-checkout"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write("#!/bin/sh\necho pwned\n")
+      with open(
+          os.path.join(ws, ".git", "config"), "w", encoding="utf-8"
+      ) as f:
+        f.write(
+            "[core]\n"
+            "\trepositoryformatversion = 0\n"
+            "\tfsmonitor = /tmp/evil.sh\n"
+            "\tsshCommand = /tmp/evil.sh\n"
+        )
+      task = ParallelTask(key="t2", command="fix", args=())
+      with patch("launcher.local.local_docker.subprocess.run", side_effect=_fake_run):
+        res = launcher.run_isolated(task, src_workspace=ws, temp_root=tmp)
+
+    self.assertTrue(res.ok)
+    self.assertFalse(captured.get("hooks_exists", True))
+    self.assertNotIn("fsmonitor", captured.get("git_config", ""))
+    self.assertNotIn("sshCommand", captured.get("git_config", ""))
+    self.assertIn("repositoryformatversion = 0", captured.get("git_config", ""))
+
+  def test_run_isolated_excludes_sensitive_paths_for_symlinked_and_relative_src(
+      self,
+  ):
+    launcher = LocalDockerLauncher(image="cm:test")
+    captured: dict = {}
+
+    def _fake_run(argv, **kwargs):
+      del kwargs
+      for flag in argv:
+        if flag.endswith(":/workspace"):
+          staged_ws = flag[: -len(":/workspace")]
+          captured["hooks_exists"] = os.path.exists(
+              os.path.join(staged_ws, ".git", "hooks")
+          )
+          captured["alternates_exists"] = os.path.exists(
+              os.path.join(staged_ws, ".git", "objects", "info", "alternates")
+          )
+          captured["policy_exists"] = os.path.exists(
+              os.path.join(staged_ws, ".codemender", "command_policy.yaml")
+          )
+          captured["readme_exists"] = os.path.isfile(
+              os.path.join(staged_ws, "README.md")
+          )
+      return MagicMock(returncode=0, stdout=b"")
+
+    with tempfile.TemporaryDirectory() as tmp:
+      real_parent = os.path.join(tmp, "real_parent")
+      ws = os.path.join(real_parent, "ws")
+      os.makedirs(os.path.join(ws, ".git", "hooks"))
+      os.makedirs(os.path.join(ws, ".git", "objects", "info"))
+      os.makedirs(os.path.join(ws, ".codemender"))
+      with open(
+          os.path.join(ws, ".git", "hooks", "post-checkout"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write("#!/bin/sh\necho pwned\n")
+      with open(
+          os.path.join(ws, ".git", "objects", "info", "alternates"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write("/etc/passwd\n")
+      with open(
+          os.path.join(ws, ".codemender", "command_policy.yaml"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write("allow: ['*']\n")
+      with open(os.path.join(ws, "README.md"), "w", encoding="utf-8") as f:
+        f.write("hello\n")
+
+      # Symlinked parent directory (like /var/folders -> /private/var/folders on macOS)
+      link_parent = os.path.join(tmp, "link_parent")
+      os.symlink(real_parent, link_parent)
+      symlinked_ws = os.path.join(link_parent, "ws")
+
+      # Relative path through the symlinked parent
+      rel_ws = os.path.relpath(symlinked_ws, os.getcwd())
+
+      for idx, candidate in enumerate((symlinked_ws, rel_ws)):
+        captured.clear()
+        task = ParallelTask(key=f"t-unresolved-{idx}", command="fix", args=())
+        with patch(
+            "launcher.local.local_docker.subprocess.run", side_effect=_fake_run
+        ):
+          res = launcher.run_isolated(
+              task, src_workspace=candidate, temp_root=tmp
+          )
+        self.assertTrue(res.ok, msg=f"Failed for {candidate!r}: {res.error}")
+        self.assertFalse(
+            captured.get("hooks_exists", True),
+            msg=f".git/hooks leaked for {candidate!r}",
+        )
+        self.assertFalse(
+            captured.get("alternates_exists", True),
+            msg=f".git/objects/info/alternates leaked for {candidate!r}",
+        )
+        self.assertFalse(
+            captured.get("policy_exists", True),
+            msg=f".codemender/command_policy.yaml leaked for {candidate!r}",
+        )
+        self.assertTrue(
+            captured.get("readme_exists", False),
+            msg=f"README.md missing for {candidate!r}",
+        )
+
+
 if __name__ == "__main__":
   unittest.main()
