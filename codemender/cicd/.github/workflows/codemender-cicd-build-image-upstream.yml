@@ -55,7 +55,12 @@ on:
         default: ''
         type: string
       cm_custom_url:
-        description: 'Optional direct download URL for custom/rollback binary'
+        description: 'Optional direct download URL for custom/rollback binary (requires cm_sha256)'
+        required: false
+        default: ''
+        type: string
+      cm_sha256:
+        description: 'Optional 64-char hex SHA-256 checksum for cm_version or cm_custom_url (required when cm_custom_url is set)'
         required: false
         default: ''
         type: string
@@ -207,6 +212,7 @@ jobs:
           build-args: |
             CM_VERSION=${{ inputs.cm_version || '' }}
             CM_URL=${{ inputs.cm_custom_url || '' }}
+            CM_SHA256=${{ inputs.cm_sha256 || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

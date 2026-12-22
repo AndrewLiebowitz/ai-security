@@ -57,14 +57,29 @@ RUN set -eu && \
 
 # 3. CodeMender CLI binary
 RUN set -eu && \
+    if [ -n "${CM_URL}" ] && [ -z "${CM_SHA256}" ]; then \
+        echo "Error: CM_SHA256 is required when CM_URL is set." >&2; \
+        exit 1; \
+    fi && \
     CM_VER="${CM_VERSION:-${CM_DEFAULT_VERSION}}" && \
     URL="${CM_URL:-https://artifactregistry.googleapis.com/download/v1/projects/cmoc-prod/locations/us/repositories/codemender-cli-production/files/cm%3A${CM_VER}%3Acm-linux-amd64.zip:download?alt=media}" && \
-    echo "Downloading CodeMender CLI from ${URL}..." && \
-    curl -fsSL -o /tmp/cm.bin "${URL}" && \
     EXPECTED_SHA="${CM_SHA256}" && \
     if [ -z "${EXPECTED_SHA}" ] && [ -z "${CM_VERSION}" ] && [ -z "${CM_URL}" ]; then \
         EXPECTED_SHA="${CM_DEFAULT_SHA256}"; \
     fi && \
+    if [ -n "${EXPECTED_SHA}" ]; then \
+        case "${EXPECTED_SHA}" in \
+            *[!0-9a-fA-F]*) \
+                echo "Error: CM_SHA256 must be a 64-character hex SHA-256 digest." >&2; \
+                exit 1 ;; \
+        esac; \
+        if [ "${#EXPECTED_SHA}" -ne 64 ]; then \
+            echo "Error: CM_SHA256 must be a 64-character hex SHA-256 digest." >&2; \
+            exit 1; \
+        fi; \
+    fi && \
+    echo "Downloading CodeMender CLI from ${URL}..." && \
+    curl -fsSL -o /tmp/cm.bin "${URL}" && \
     if [ -n "${EXPECTED_SHA}" ]; then \
         echo "${EXPECTED_SHA}  /tmp/cm.bin" | sha256sum -c -; \
     fi && \

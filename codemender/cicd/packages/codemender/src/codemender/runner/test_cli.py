@@ -750,6 +750,7 @@ class TestPackagingAndDockerContract(unittest.TestCase):
     self.assertIn("FROM ubuntu:22.04@sha256:", content)
     self.assertIn("ARG GO_SHA256=", content)
     self.assertIn("ARG CM_DEFAULT_SHA256=", content)
+    self.assertIn("Error: CM_SHA256 is required when CM_URL is set.", content)
     self.assertIn("sha256sum -c -", content)
     self.assertIn("VIRTUAL_ENV=/opt/codemender/venv", content)
     self.assertIn("/opt/codemender/venv/bin", content)
@@ -786,13 +787,23 @@ class TestPackagingAndDockerContract(unittest.TestCase):
 
     self.assertEqual(
         cb_cfg["substitutions"],
-        {"_IMAGE_TAG": "", "_JOB_NAME": "", "_CM_VERSION": ""},
+        {
+            "_IMAGE_TAG": "",
+            "_JOB_NAME": "",
+            "_CM_VERSION": "",
+            "_CM_SHA256": "",
+        },
     )
     self.assertEqual(cb_cfg["options"], {"logging": "CLOUD_LOGGING_ONLY"})
 
     steps = cb_cfg["steps"]
     self.assertGreaterEqual(len(steps), 1)
     for step in steps:
+      self.assertRegex(
+          step["name"],
+          r"@sha256:[0-9a-f]{64}$",
+          f"Cloud Build step image {step['name']!r} must be digest-pinned",
+      )
       if step.get("entrypoint") == "bash":
         syntax_check = subprocess.run(
             ["bash", "-n", "-c", step["args"][1]],
@@ -943,7 +954,10 @@ class TestPackagingAndDockerContract(unittest.TestCase):
     build_step = build_steps[0]
     self.assertEqual(
         build_step.get("env"),
-        ["CM_VERSION_OVERRIDE=${_CM_VERSION}"],
+        [
+            "CM_VERSION_OVERRIDE=${_CM_VERSION}",
+            "CM_SHA256_OVERRIDE=${_CM_SHA256}",
+        ],
     )
     return (
         build_step["args"][1]
@@ -1023,6 +1037,7 @@ class TestPackagingAndDockerContract(unittest.TestCase):
       tool_log: Path,
       cm_ver: str,
       cwd: Path | None = None,
+      cm_sha256: str = "",
   ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
     """Executes Step 1's bash script with a stubbed `docker` binary."""
     tool_log.unlink(missing_ok=True)
@@ -1030,6 +1045,7 @@ class TestPackagingAndDockerContract(unittest.TestCase):
     env["PATH"] = f"{bin_dir}:{env.get('PATH', '/usr/bin:/bin')}"
     env["FAKE_TOOL_LOG"] = str(tool_log)
     env["CM_VERSION_OVERRIDE"] = cm_ver
+    env["CM_SHA256_OVERRIDE"] = cm_sha256
     res = subprocess.run(
         ["bash", "-c", script],
         cwd=bin_dir.parent if cwd is None else cwd,
@@ -1072,8 +1088,39 @@ class TestPackagingAndDockerContract(unittest.TestCase):
                     ".",
                 ],
                 ["docker", "push", "--all-tags", expected_repo],
+                [
+                    "docker",
+                    "inspect",
+                    "--format={{index .RepoDigests 0}}",
+                    f"{expected_repo}:abc1234",
+                ],
             ],
         )
+
+  def test_cloudbuild_yaml_cm_sha256_validation_and_forwarding(self) -> None:
+    """cloudbuild.yaml forwards valid 64-hex _CM_SHA256 and rejects bad values."""
+    script = self._cloudbuild_runner_step_script()
+    bin_dir, tool_log = self._make_recording_tool_bin("docker")
+    expected_repo = (
+        "us-central1-docker.pkg.dev/my-proj/codemender-runner/codemender-runner"
+    )
+    valid_sha = "a" * 64
+    res, calls = self._run_cloudbuild_runner_step(
+        script, bin_dir, tool_log, "0.24.0", cm_sha256=valid_sha
+    )
+    self.assertEqual(res.returncode, 0, msg=res.stderr)
+    self.assertIn("--build-arg", calls[0])
+    self.assertIn(f"CM_SHA256={valid_sha}", calls[0])
+    self.assertEqual(calls[1], ["docker", "push", "--all-tags", expected_repo])
+
+    for bad_sha in ("abc123", "g" * 64, "a" * 63, "a" * 65, f"{valid_sha};id"):
+      with self.subTest(bad_sha=bad_sha):
+        bad_res, bad_calls = self._run_cloudbuild_runner_step(
+            script, bin_dir, tool_log, "0.24.0", cm_sha256=bad_sha
+        )
+        self.assertNotEqual(bad_res.returncode, 0)
+        self.assertIn("^[0-9a-fA-F]{64}$.", bad_res.stderr)
+        self.assertEqual(bad_calls, [])
 
   def test_cloudbuild_yaml_resolves_repo_root_and_toolkit_contexts(
       self,
@@ -1109,7 +1156,17 @@ class TestPackagingAndDockerContract(unittest.TestCase):
             "-t", f"{repo}:abc1234", "-t", f"{repo}:latest", context,
         ]
         self.assertEqual(
-            calls, [expected_build, ["docker", "push", "--all-tags", repo]]
+            calls,
+            [
+                expected_build,
+                ["docker", "push", "--all-tags", repo],
+                [
+                    "docker",
+                    "inspect",
+                    "--format={{index .RepoDigests 0}}",
+                    f"{repo}:abc1234",
+                ],
+            ],
         )
 
   def test_cloudbuild_yaml_cm_version_rejects_invalid_values(self) -> None:

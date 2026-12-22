@@ -15,7 +15,11 @@
 version: 2
 updates:
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/codemender/cicd/.github/actions/codemender"
+      - "/codemender/cicd/.github/actions/codemender-local"
+      - "/codemender/cicd/.github/workflows"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3

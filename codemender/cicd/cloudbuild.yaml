@@ -22,14 +22,16 @@ substitutions:
   _IMAGE_TAG: ''
   _JOB_NAME: ''
   _CM_VERSION: ''
+  _CM_SHA256: ''
 
 steps:
-  # Step 1: Validate optional _CM_VERSION, build unified runner image, and push tags to Artifact Registry
+  # Step 1: Validate optional _CM_VERSION/_CM_SHA256, build unified runner image, push tags, and record immutable digest
   - id: 'build-and-push-runner-image'
-    name: 'gcr.io/cloud-builders/docker'
+    name: 'gcr.io/cloud-builders/docker@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6'
     entrypoint: 'bash'
     env:
       - 'CM_VERSION_OVERRIDE=${_CM_VERSION}'
+      - 'CM_SHA256_OVERRIDE=${_CM_SHA256}'
     args:
       - '-c'
       - |
@@ -43,6 +45,19 @@ steps:
               ;;
           esac
         fi
+        if [ -n "$$CM_SHA256_OVERRIDE" ]; then
+          LC_ALL=C
+          case "$$CM_SHA256_OVERRIDE" in
+            *[!0-9a-fA-F]*)
+              echo 'Error: _CM_SHA256 must be empty or match ^[0-9a-fA-F]{64}$$.' >&2
+              exit 1
+              ;;
+          esac
+          if [ "$${#CM_SHA256_OVERRIDE}" -ne 64 ]; then
+            echo 'Error: _CM_SHA256 must be empty or match ^[0-9a-fA-F]{64}$$.' >&2
+            exit 1
+          fi
+        fi
         TAG="${_IMAGE_TAG}"
         if [ -z "$$TAG" ]; then
           TAG="${SHORT_SHA}"
@@ -54,17 +69,25 @@ steps:
           BUILD_CONTEXT="codemender/cicd"
           DOCKERFILE="codemender/cicd/docker/runner.Dockerfile"
         fi
+        BUILD_ARGS=(--build-arg "CM_VERSION=$$CM_VERSION_OVERRIDE")
+        if [ -n "$$CM_SHA256_OVERRIDE" ]; then
+          BUILD_ARGS+=(--build-arg "CM_SHA256=$$CM_SHA256_OVERRIDE")
+        fi
         docker build \
           -f "$$DOCKERFILE" \
-          --build-arg "CM_VERSION=$$CM_VERSION_OVERRIDE" \
+          "$${BUILD_ARGS[@]}" \
           -t "$$IMAGE_REPO:$$TAG" \
           -t "$$IMAGE_REPO:latest" \
           "$$BUILD_CONTEXT"
         docker push --all-tags "$$IMAGE_REPO"
+        IMAGE_DIGEST="$$(docker inspect --format='{{index .RepoDigests 0}}' "$$IMAGE_REPO:$$TAG" 2>/dev/null || true)"
+        if [[ "$$IMAGE_DIGEST" == *"@"sha256:* ]]; then
+          printf '%s\n' "$$IMAGE_DIGEST" > .codemender_pushed_image_uri
+        fi
 
   # Step 2: Update Cloud Run Job when _JOB_NAME is non-empty (skipped during Day-0 bootstrap)
   - id: 'update-cloudrun-job'
-    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim@sha256:9f833c654f40c95b20cd1ed693e9941d5e314ce615bceb680c41485a02ec4553'
     entrypoint: 'bash'
     args:
       - '-c'
@@ -79,6 +102,12 @@ steps:
           TAG="${SHORT_SHA}"
         fi
         IMAGE_URI="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/codemender-runner:$$TAG"
+        if [ -s .codemender_pushed_image_uri ]; then
+          DIGEST_URI="$$(tr -d '[:space:]' < .codemender_pushed_image_uri)"
+          if [[ "$$DIGEST_URI" == "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/codemender-runner@sha256:"* ]]; then
+            IMAGE_URI="$$DIGEST_URI"
+          fi
+        fi
         gcloud run jobs update "${_JOB_NAME}" \
           --image "$$IMAGE_URI" \
           --region "${_REGION}" \

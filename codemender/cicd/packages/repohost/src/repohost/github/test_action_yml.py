@@ -71,6 +71,23 @@ def _extract_workflow_step_run_block(yaml_text: str, step_name: str) -> str:
 class TestCompositeActionsDualModeAndRunnerImage(unittest.TestCase):
   """Tests REQ-0001 (dual-mode PKG_DIR) and REQ-0003 (explicit runner_image)."""
 
+  def test_both_composite_actions_pin_remote_uses_to_full_commit_sha(self):
+    uses_re = re.compile(r"^\s*-?\s*uses:\s*(\S+)", re.MULTILINE)
+    pinned_re = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+    for action_yml in (_CODEMENDER_YML, _CODEMENDER_LOCAL_YML):
+      content = action_yml.read_text(encoding="utf-8")
+      matches = uses_re.findall(content)
+      self.assertGreater(len(matches), 0, f"No uses: found in {action_yml}")
+      for ref in matches:
+        if ref.startswith("./"):
+          continue
+        with self.subTest(action=action_yml.name, ref=ref):
+          self.assertRegex(
+              ref,
+              pinned_re,
+              f"Remote action {ref!r} in {action_yml} must be pinned to a 40-char commit SHA.",
+          )
+
   def test_both_actions_install_exclusively_from_action_path_with_safepath(self):
     for action_yml in (_CODEMENDER_YML, _CODEMENDER_LOCAL_YML):
       with self.subTest(action=str(action_yml)):
