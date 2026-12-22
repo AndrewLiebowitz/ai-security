@@ -28,6 +28,8 @@ on:
       - '.github/workflows/codemender-cicd-ci.yml'
       - '.github/CODEOWNERS'
 
+permissions: {}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -67,3 +69,42 @@ jobs:
         run: make test-scripts
       - name: Run documentation tests
         run: make test-docs
+
+  # Governing: docs/openspec/specs/tech/components/terraform/spec.md#req-0007
+  terraform:
+    name: Terraform fmt, validate, and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: codemender/cicd
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: '1.17.3'
+          terraform_wrapper: false
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive -diff terraform
+      - name: Validate and test root and child Terraform modules
+        run: |
+          set -euo pipefail
+          for dir in \
+            terraform \
+            terraform/modules/gcp \
+            terraform/modules/github \
+            terraform/modules/gitlab \
+            terraform/modules/wif; do
+            echo "::group::Terraform validate & test (${dir})"
+            terraform -chdir="${dir}" init -backend=false -input=false
+            terraform -chdir="${dir}" validate
+            terraform -chdir="${dir}" test
+            echo "::endgroup::"
+          done

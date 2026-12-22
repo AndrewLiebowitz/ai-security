@@ -1,0 +1,91 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: CI (redteam/pentest-sandbox)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'redteam/**'
+      - '.github/workflows/redteam-ci.yml'
+      - '.github/CODEOWNERS'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'redteam/**'
+      - '.github/workflows/redteam-ci.yml'
+      - '.github/CODEOWNERS'
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform:
+    name: Terraform fmt, validate, and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: redteam/pentest-sandbox
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: '1.17.3'
+          terraform_wrapper: false
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive -diff terraform
+      - name: Validate and test guardrails and workloads modules
+        run: |
+          set -euo pipefail
+          for dir in terraform/guardrails terraform/workloads; do
+            echo "::group::Terraform validate & test (${dir})"
+            terraform -chdir="${dir}" init -backend=false -input=false
+            terraform -chdir="${dir}" validate
+            terraform -chdir="${dir}" test
+            echo "::endgroup::"
+          done
+
+  harness-syntax:
+    name: Lint CyberStrike harness plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: redteam/pentest-sandbox/cyberstrike_harness
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.x'
+      - name: Check JavaScript syntax
+        run: node --check auto_resume_plugin.mjs

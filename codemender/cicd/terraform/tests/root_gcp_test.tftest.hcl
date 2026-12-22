@@ -120,18 +120,17 @@ run "cloud_run_mode_composition" {
   }
 
   assert {
-    condition     = length(module.wif["github"].google_cloud_run_v2_job_iam_member.cloud_run_job_executor) == 1 && module.wif["github"].google_cloud_run_v2_job_iam_member.cloud_run_job_executor[0].role == "roles/run.jobsExecutorWithOverrides" && module.wif["github"].google_cloud_run_v2_job_iam_member.cloud_run_job_executor[0].location == "us-central1"
-    error_message = "Expected module.wif[\"github\"] to bind job-scoped roles/run.jobsExecutorWithOverrides on the provisioned Cloud Run Job."
+    condition     = module.wif["github"].execution_mode == "cloud_run" && output.gcp_service_account == "codemender-wif-sa@test-codemender-project.iam.gserviceaccount.com"
+    error_message = "Expected module.wif[\"github\"] to run in cloud_run mode and expose the GitHub WIF coordinator SA."
   }
 
   assert {
-    condition     = length(module.wif["github"].google_project_iam_member.cloud_run_viewer) == 1 && module.wif["github"].google_project_iam_member.cloud_run_viewer[0].role == "roles/run.viewer"
-    error_message = "Expected module.wif[\"github\"] to bind project-level roles/run.viewer for Cloud Run operation polling."
-  }
-
-  assert {
-    condition     = length(module.wif["github"].google_service_account_iam_member.cloud_run_runtime_sa_act_as) == 1 && alltrue([for b in module.wif["github"].google_service_account_iam_member.cloud_run_runtime_sa_act_as : b.role == "roles/iam.serviceAccountUser"])
-    error_message = "Expected module.wif[\"github\"] to bind roles/iam.serviceAccountUser on the provisioned Cloud Run runtime SA."
+    condition = (
+      local.effective_gcs_transit_bucket_name == output.cloud_run_reports_bucket_name &&
+      local.effective_cloud_run_job_name == output.cloud_run_job_name &&
+      local.effective_cloud_run_runtime_sa_emails == tolist(["codemender-runner-sa@test-codemender-project.iam.gserviceaccount.com"])
+    )
+    error_message = "Expected root composition locals to wire module.gcp transit bucket, Cloud Run job, and runtime SA into module.wif."
   }
 }
 

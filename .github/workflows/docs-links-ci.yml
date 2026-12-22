@@ -1,0 +1,57 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: CI (docs links)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - '**/*.md'
+      - 'codemender/cicd/docs/test_docs_links.py'
+      - '.github/workflows/docs-links-ci.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - '**/*.md'
+      - 'codemender/cicd/docs/test_docs_links.py'
+      - '.github/workflows/docs-links-ci.yml'
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs-links:
+    name: Validate repository Markdown links and anchors
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Run Markdown link validator and unit tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest codemender/cicd/docs/test_docs_links.py
+          python3 -c "import sys; sys.path.insert(0, 'codemender/cicd/docs'); import test_docs_links; test_docs_links.test_markdown_links_and_anchors()"
