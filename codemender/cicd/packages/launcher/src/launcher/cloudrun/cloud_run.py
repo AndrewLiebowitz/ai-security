@@ -149,6 +149,17 @@ class CloudRunLauncher(Launcher):
         timeout_seconds if timeout_seconds is not None else self.timeout_seconds
     )
 
+    # Clear stale output objects for `task_id` under Zone 1 CoordinatorSa
+    # permissions before dispatching the Zone 2 write-once worker container.
+    clear_outputs = getattr(cache, "clear_task_outputs", None)
+    if callable(clear_outputs):
+      try:
+        clear_outputs(task_id)
+      except Exception as exc:  # pylint: disable=broad-exception-caught # noqa: BLE001
+        logger.debug(
+            "Could not clear prior task outputs for %s: %s", task_id, exc
+        )
+
     exit_code = self.client.run_worker(
         task_id=task_id,
         cache_uri=cache.uri,

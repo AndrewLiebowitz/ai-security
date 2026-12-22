@@ -53,6 +53,12 @@ variable "execution_mode" {
   }
 }
 
+variable "use_least_privilege_vertex_role" {
+  type        = bool
+  default     = false
+  description = "When true in 'local' mode, creates a project-scoped custom IAM role granting strictly aiplatform.endpoints.predict instead of predefined roles/aiplatform.user (requires roles/iam.roleAdmin on the deploying principal)."
+}
+
 variable "gcs_transit_bucket_name" {
   type        = string
   default     = ""

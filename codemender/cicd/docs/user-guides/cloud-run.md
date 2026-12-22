@@ -35,8 +35,10 @@ For architecture specifications, see
      (zero `roles/run.developer`).
    - **Cloud Run Runtime SA (`codemender-runner-sa`):**
      Attached to the isolated Cloud Run Job container (`codemender-runner`);
-     granted `roles/aiplatform.user`, `roles/logging.logWriter`, and
-     `roles/storage.objectUser` on the transit bucket to execute `find-diff`,
+     granted `roles/aiplatform.user` (or an opt-in custom role with strictly
+     `aiplatform.endpoints.predict` via `use_least_privilege_vertex_role`),
+     `roles/logging.logWriter`, and write-once `roles/storage.objectCreator` +
+     `roles/storage.objectViewer` on the transit bucket to execute `find-diff`,
      `fix`, and `verify` with **zero repository host credentials** inside the
      container environment.
 
@@ -129,8 +131,10 @@ two steps:
     per-run container overrides.
 - **Cloud Run Runtime Service Account (`codemender-runner-sa`):** Create a
   dedicated runtime service account for the `codemender-runner` Cloud Run Job
-  and grant it `roles/aiplatform.user`, `roles/logging.logWriter`, and
-  `roles/storage.objectUser` on the GCS transit bucket.
+  and grant it `roles/aiplatform.user` (or a custom role with strictly
+  `aiplatform.endpoints.predict`), `roles/logging.logWriter`, and write-once
+  `roles/storage.objectCreator` + `roles/storage.objectViewer` on the GCS
+  transit bucket.
 
 ### 2. GCS Transit & Artifact Cache Bucket (`gs://`)
 

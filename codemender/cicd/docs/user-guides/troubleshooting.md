@@ -137,7 +137,7 @@ Check which step failed in the CI job log: WIF token exchange, a GCP or registry
 - **GCP permission denied after WIF succeeds:**
   - First check for a Terraform `execution_mode` mismatch (`"cloud_run"` vs. `"local"`), because Terraform grants mutually exclusive IAM roles for the two modes.
   - **Cloud Run mode, WIF caller SA** (`codemender-wif-sa` or `codemender-gitlab-wif-sa`): verify job-scoped `roles/run.jobsExecutorWithOverrides` on the target Cloud Run Job, project-level `roles/run.viewer`, `roles/storage.objectUser` on the transit bucket, and `roles/iam.serviceAccountUser` (`iam.serviceAccounts.actAs`) scoped strictly to `codemender-runner-sa` (see [Cloud Run Setup](cloud-run.md)). Also verify you are targeting the intended bucket, job, and region (see [Locating bucket, job, and region](#locating-bucket-job-and-region)).
-  - **Cloud Run mode, runtime SA** (`codemender-runner-sa`): verify `roles/aiplatform.user`, `roles/logging.logWriter`, and `roles/storage.objectUser` on the transit bucket.
+  - **Cloud Run mode, runtime SA** (`codemender-runner-sa`): verify `roles/aiplatform.user` (or the opt-in custom `aiplatform.endpoints.predict` role), `roles/logging.logWriter`, and write-once `roles/storage.objectCreator` + `roles/storage.objectViewer` on the transit bucket.
   - **Local Docker + gVisor mode:** verify `codemender-wif-sa` has `roles/aiplatform.user` (see [Local Docker + gVisor](local-gvisor.md)).
 - **Container registry permission denied (local Docker mode):** For private GHCR `runner_image` pulls, grant `packages: read` or pass `registry_token`. For other private registries, authenticate Docker before calling the action.
 - **Repository-host API errors (`401`/`403`):**

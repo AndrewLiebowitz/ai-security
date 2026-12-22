@@ -36,6 +36,7 @@ module "gcp" {
   vpc_connector_max_instances     = var.vpc_connector_max_instances
   vpc_connector_machine_type      = var.vpc_connector_machine_type
   auto_build_image                = var.auto_build_image
+  use_least_privilege_vertex_role = var.use_least_privilege_vertex_role
   cloudbuild_connection           = var.cloudbuild_connection
   cloudbuild_repo_uri             = trimspace(var.cloudbuild_repo_uri) != "" ? trimspace(var.cloudbuild_repo_uri) : (trimspace(var.github_owner) != "" ? "https://github.com/${trimspace(var.github_owner)}/ai-security.git" : "")
   cloudbuild_repository_name      = var.cloudbuild_repository_name

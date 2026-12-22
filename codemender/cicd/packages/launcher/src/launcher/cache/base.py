@@ -599,6 +599,31 @@ class ArtifactCache(ABC):
       )
     self.put_json(self.SCAN_META_KEY, meta.to_dict())
 
+  def clear_task_outputs(self, task_id: str) -> None:
+    """Removes prior output objects for `task_id` before re-running a task.
+
+    Intended strictly for Zone 1 `Launcher` callers holding object-delete
+    permissions (`roles/storage.objectUser`) so Zone 2 workers operating under
+    write-once IAM (`roles/storage.objectCreator` + `roles/storage.objectViewer`)
+    never hit HTTP 403 on workflow re-runs or repeated verification on the same
+    commit. Missing output prefixes are a no-op.
+    """
+    safe_id = validate_single_segment(
+        task_id, field="task_id", uri=self._uri, op="clear_task_outputs"
+    )
+    prefix_key = f"tasks/{safe_id}/output"
+    full_path = self._resolve_full_path(prefix_key, op="clear_task_outputs")
+    try:
+      if not self._fs.exists(full_path):
+        return
+      self._fs.rm(full_path, recursive=True)
+    except FileNotFoundError:
+      return
+    except Exception as exc:
+      raise translate_fs_error(
+          exc, op="clear_task_outputs", uri=self._uri, key=prefix_key
+      ) from exc
+
   def exists(self, key: str) -> bool:
     """Checks whether an artifact exists at the given relative key.
 

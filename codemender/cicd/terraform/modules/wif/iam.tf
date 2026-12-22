@@ -27,11 +27,23 @@ resource "google_service_account" "runner_sa" {
   depends_on   = [google_project_service.enabled_apis["iam.googleapis.com"]]
 }
 
-# 2a. Local Mode: Grant Vertex AI User role for Gemini model inference (REQ-0003)
+# Optional least-privilege custom role granting strictly Vertex AI inference
+# (aiplatform.endpoints.predict) for local execution mode.
+resource "google_project_iam_custom_role" "local_vertex_predict" {
+  count       = var.execution_mode == "local" && var.use_least_privilege_vertex_role ? 1 : 0
+  project     = var.gcp_project_id
+  role_id     = "${replace(var.gcp_service_account_id, "/[^a-zA-Z0-9_]/", "_")}_vertex_predict"
+  title       = "CodeMender Local WIF Vertex Predictor (${var.gcp_service_account_id})"
+  description = "Grants strictly aiplatform.endpoints.predict for CodeMender model inference."
+  permissions = ["aiplatform.endpoints.predict"]
+  depends_on  = [google_project_service.enabled_apis["iam.googleapis.com"]]
+}
+
+# 2a. Local Mode: Grant Vertex AI role for Gemini model inference (REQ-0003)
 resource "google_project_iam_member" "vertex_ai_user" {
   count   = var.execution_mode == "local" ? 1 : 0
   project = var.gcp_project_id
-  role    = "roles/aiplatform.user"
+  role    = var.use_least_privilege_vertex_role ? google_project_iam_custom_role.local_vertex_predict[0].id : "roles/aiplatform.user"
   member  = "serviceAccount:${google_service_account.runner_sa.email}"
 }
 

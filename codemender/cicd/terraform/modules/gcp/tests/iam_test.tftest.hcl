@@ -60,13 +60,18 @@ run "iam_resources_created_correctly" {
   }
 
   assert {
-    condition     = google_storage_bucket_iam_member.runner_reports_admin.role == "roles/storage.objectUser" && google_storage_bucket_iam_member.runner_reports_admin.member == "serviceAccount:test-iam-runner-sa@test-project-123.iam.gserviceaccount.com"
-    error_message = "Runner SA must be granted roles/storage.objectUser on the transit/reports bucket."
+    condition     = google_storage_bucket_iam_member.runner_reports_creator.role == "roles/storage.objectCreator" && google_storage_bucket_iam_member.runner_reports_creator.member == "serviceAccount:test-iam-runner-sa@test-project-123.iam.gserviceaccount.com"
+    error_message = "Runner SA must be granted write-once roles/storage.objectCreator on the transit/reports bucket."
   }
 
   assert {
-    condition     = google_project_iam_member.runner_aiplatform_user.role == "roles/aiplatform.user" && google_project_iam_member.runner_aiplatform_user.member == "serviceAccount:test-iam-runner-sa@test-project-123.iam.gserviceaccount.com"
-    error_message = "Runner SA must be granted roles/aiplatform.user for Vertex AI interactions."
+    condition     = google_storage_bucket_iam_member.runner_reports_viewer.role == "roles/storage.objectViewer" && google_storage_bucket_iam_member.runner_reports_viewer.member == "serviceAccount:test-iam-runner-sa@test-project-123.iam.gserviceaccount.com"
+    error_message = "Runner SA must be granted roles/storage.objectViewer on the transit/reports bucket."
+  }
+
+  assert {
+    condition     = length(google_project_iam_custom_role.runner_vertex_predict) == 0 && google_project_iam_member.runner_aiplatform_user.role == "roles/aiplatform.user" && google_project_iam_member.runner_aiplatform_user.member == "serviceAccount:test-iam-runner-sa@test-project-123.iam.gserviceaccount.com"
+    error_message = "Runner SA must default to predefined roles/aiplatform.user when use_least_privilege_vertex_role is false."
   }
 
   # Governing: docs/openspec/specs/tech/components/cloud-build/spec.md#req-0002
@@ -83,6 +88,32 @@ run "iam_resources_created_correctly" {
   assert {
     condition     = google_service_account_iam_member.cloudbuild_runner_sa_user.role == "roles/iam.serviceAccountUser" && google_service_account_iam_member.cloudbuild_runner_sa_user.member == "serviceAccount:test-iam-cloudbuild-sa@test-project-123.iam.gserviceaccount.com"
     error_message = "Dedicated Cloud Build SA must be granted roles/iam.serviceAccountUser on the runner SA."
+  }
+}
+
+run "iam_least_privilege_vertex_custom_role" {
+  command = plan
+
+  override_resource {
+    target          = google_project_iam_custom_role.runner_vertex_predict[0]
+    override_during = plan
+    values = {
+      id = "projects/test-project-123/roles/test_iam_vertex_predict"
+    }
+  }
+
+  variables {
+    use_least_privilege_vertex_role = true
+  }
+
+  assert {
+    condition     = length(google_project_iam_custom_role.runner_vertex_predict) == 1 && google_project_iam_custom_role.runner_vertex_predict[0].role_id == "test_iam_vertex_predict" && google_project_iam_custom_role.runner_vertex_predict[0].permissions == toset(["aiplatform.endpoints.predict"])
+    error_message = "Custom Vertex role must grant strictly aiplatform.endpoints.predict when use_least_privilege_vertex_role is true."
+  }
+
+  assert {
+    condition     = google_project_iam_member.runner_aiplatform_user.role == "projects/test-project-123/roles/test_iam_vertex_predict"
+    error_message = "Runner SA must bind the custom Vertex role instead of roles/aiplatform.user when use_least_privilege_vertex_role is true."
   }
 }
 

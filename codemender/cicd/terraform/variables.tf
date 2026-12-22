@@ -181,6 +181,12 @@ variable "auto_build_image" {
   description = "Whether Terraform should perform a one-time Day-0 Cloud Build (cloudbuild.yaml) to push :initial and :latest when :latest does not yet exist in Artifact Registry."
 }
 
+variable "use_least_privilege_vertex_role" {
+  type        = bool
+  default     = false
+  description = "When true, creates a project-scoped custom IAM role granting strictly aiplatform.endpoints.predict instead of predefined roles/aiplatform.user (requires roles/iam.roleAdmin on the deploying principal)."
+}
+
 # Governing: docs/openspec/specs/tech/components/cloud-build/spec.md#req-0003
 variable "cloudbuild_connection" {
   type        = string

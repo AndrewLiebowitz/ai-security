@@ -1436,6 +1436,22 @@ class TestCloudRunLauncherStop(unittest.TestCase):
     self.assertIn("stopped", str(ctx.exception).lower())
     mock_client.run_worker.assert_not_called()
 
+  def test_dispatch_worker_clears_prior_task_outputs_before_run_worker(self):
+    """Verifies _dispatch_worker clears stale task outputs before invoking worker."""
+    from unittest.mock import MagicMock  # pylint: disable=g-import-not-at-top
+
+    events = []
+    mock_client = MagicMock()
+    mock_client.run_worker.side_effect = lambda **kw: (events.append(("run_worker", kw["task_id"])), 0)[1]
+    mock_cache = MagicMock()
+    mock_cache.uri = "gs://bucket/test"
+    mock_cache.clear_task_outputs.side_effect = lambda tid: events.append(("clear", tid))
+    launcher = CloudRunLauncher(client=mock_client, cache=mock_cache)
+
+    rc = launcher._dispatch_worker("find")
+    self.assertEqual(rc, 0)
+    self.assertEqual(events, [("clear", "find"), ("run_worker", "find")])
+
   def test_context_manager_invokes_stop_on_normal_exit(self):
     """Verifies that context manager with statement calls stop() upon normal exit."""
     from unittest.mock import MagicMock  # pylint: disable=g-import-not-at-top

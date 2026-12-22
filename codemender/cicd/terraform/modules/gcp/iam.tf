@@ -36,12 +36,18 @@ resource "google_service_account" "cloudbuild_sa" {
 # Governing: docs/openspec/specs/tech/components/artifact-cache/spec.md#req-0005
 # Governing: docs/openspec/specs/tech/components/terraform/spec.md#req-0004
 # Governing: docs/openspec/specs/tech/systems/security-and-trust-zones/spec.md#req-0005
-# Bucket-level IAM for Runner SA (retains objectUser until per-run unique GCS
-# paths allow switching to write-once objectCreator + objectViewer without 403
-# on workflow re-runs / repeated verify on the same commit)
-resource "google_storage_bucket_iam_member" "runner_reports_admin" {
+# Write-once bucket-level IAM for Zone 2 Runner SA (objectCreator + objectViewer,
+# omitting object overwrite/delete privileges; Zone 1 CoordinatorSa clears stale
+# task output prefixes before re-runs).
+resource "google_storage_bucket_iam_member" "runner_reports_creator" {
   bucket = google_storage_bucket.reports.name
-  role   = "roles/storage.objectUser"
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${google_service_account.runner_sa.email}"
+}
+
+resource "google_storage_bucket_iam_member" "runner_reports_viewer" {
+  bucket = google_storage_bucket.reports.name
+  role   = "roles/storage.objectViewer"
   member = "serviceAccount:${google_service_account.runner_sa.email}"
 }
 
@@ -59,10 +65,22 @@ resource "google_project_iam_member" "service_accounts_log_writer" {
   member   = each.value
 }
 
+# Optional least-privilege custom role granting strictly Vertex AI inference
+# (aiplatform.endpoints.predict) without training, dataset, or pipeline permissions.
+resource "google_project_iam_custom_role" "runner_vertex_predict" {
+  count       = var.use_least_privilege_vertex_role ? 1 : 0
+  project     = var.project_id
+  role_id     = "${replace(var.resource_prefix, "/[^a-zA-Z0-9_]/", "_")}_vertex_predict"
+  title       = "CodeMender Runner Vertex Predictor (${var.resource_prefix})"
+  description = "Grants strictly aiplatform.endpoints.predict for CodeMender model inference."
+  permissions = ["aiplatform.endpoints.predict"]
+  depends_on  = [google_project_service.enabled_services["iam.googleapis.com"]]
+}
+
 # Agent Platform / Vertex AI IAM for Runner SA (required for CodeMender LLM interactions)
 resource "google_project_iam_member" "runner_aiplatform_user" {
   project = var.project_id
-  role    = "roles/aiplatform.user"
+  role    = var.use_least_privilege_vertex_role ? google_project_iam_custom_role.runner_vertex_predict[0].id : "roles/aiplatform.user"
   member  = "serviceAccount:${google_service_account.runner_sa.email}"
 }
 

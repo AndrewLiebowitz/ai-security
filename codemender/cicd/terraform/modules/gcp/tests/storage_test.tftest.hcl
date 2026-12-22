@@ -95,8 +95,13 @@ run "storage_iam_bindings" {
   command = plan
 
   assert {
-    condition     = length(google_artifact_registry_repository_iam_member.cloudbuild_ar_writer) > 0
-    error_message = "Cloud Build SAs must be granted roles/artifactregistry.writer on the Docker repository."
+    condition     = keys(google_artifact_registry_repository_iam_member.cloudbuild_ar_writer) == ["cloudbuild"]
+    error_message = "Artifact Registry writer IAM must be bound strictly to the dedicated cloudbuild SA (zero default Compute or legacy Cloud Build SA grants)."
+  }
+
+  assert {
+    condition     = keys(google_project_iam_member.cloudbuild_storage_viewer) == ["cloudbuild"] && keys(google_project_iam_member.cloudbuild_log_writer) == ["cloudbuild"]
+    error_message = "Cloud Build storage viewer and log writer IAM must be bound strictly to the dedicated cloudbuild SA."
   }
 
   assert {

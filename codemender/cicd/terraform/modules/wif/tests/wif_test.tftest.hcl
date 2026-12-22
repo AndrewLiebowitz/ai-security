@@ -266,6 +266,33 @@ run "empty_oidc_attribute_condition_rejected" {
   ]
 }
 
+run "local_mode_least_privilege_vertex_custom_role" {
+  command = plan
+
+  override_resource {
+    target          = google_project_iam_custom_role.local_vertex_predict[0]
+    override_during = plan
+    values = {
+      id = "projects/test-codemender-project/roles/codemender_wif_sa_vertex_predict"
+    }
+  }
+
+  variables {
+    execution_mode                  = "local"
+    use_least_privilege_vertex_role = true
+  }
+
+  assert {
+    condition     = length(google_project_iam_custom_role.local_vertex_predict) == 1 && google_project_iam_custom_role.local_vertex_predict[0].role_id == "codemender_wif_sa_vertex_predict" && google_project_iam_custom_role.local_vertex_predict[0].permissions == toset(["aiplatform.endpoints.predict"])
+    error_message = "Local mode custom Vertex role must grant strictly aiplatform.endpoints.predict when use_least_privilege_vertex_role is true."
+  }
+
+  assert {
+    condition     = length(google_project_iam_member.vertex_ai_user) == 1 && google_project_iam_member.vertex_ai_user[0].role == "projects/test-codemender-project/roles/codemender_wif_sa_vertex_predict"
+    error_message = "Local WIF SA must bind the custom Vertex role when use_least_privilege_vertex_role is true."
+  }
+}
+
 run "wildcard_wif_principal_subpath_rejected" {
   command = plan
 

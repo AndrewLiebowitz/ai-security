@@ -101,19 +101,20 @@ module "wif" {
   source   = "./modules/wif"
   for_each = local.enabled_hosts
 
-  gcp_project_id              = var.gcp_project_id
-  gcp_service_account_id      = local.wif_host_names[each.key].service_account_id
-  gcp_wif_pool_id             = local.wif_host_names[each.key].wif_pool_id
-  gcp_wif_provider_id         = local.wif_host_names[each.key].wif_provider_id
-  execution_mode              = var.execution_mode
-  gcs_transit_bucket_name     = local.effective_gcs_transit_bucket_name
-  cloud_run_job_name          = local.effective_cloud_run_job_name
-  cloud_run_job_location      = var.gcp_region
-  cloud_run_runtime_sa_emails = local.effective_cloud_run_runtime_sa_emails
-  oidc_issuer_uri             = local.host_oidc[each.key].oidc_issuer_uri
-  oidc_attribute_mapping      = local.host_oidc[each.key].oidc_attribute_mapping
-  oidc_attribute_condition    = local.host_oidc[each.key].oidc_attribute_condition
-  wif_principal_subpaths      = local.host_oidc[each.key].wif_principal_subpaths
+  gcp_project_id                  = var.gcp_project_id
+  gcp_service_account_id          = local.wif_host_names[each.key].service_account_id
+  gcp_wif_pool_id                 = local.wif_host_names[each.key].wif_pool_id
+  gcp_wif_provider_id             = local.wif_host_names[each.key].wif_provider_id
+  execution_mode                  = var.execution_mode
+  use_least_privilege_vertex_role = var.use_least_privilege_vertex_role
+  gcs_transit_bucket_name         = local.effective_gcs_transit_bucket_name
+  cloud_run_job_name              = local.effective_cloud_run_job_name
+  cloud_run_job_location          = var.gcp_region
+  cloud_run_runtime_sa_emails     = local.effective_cloud_run_runtime_sa_emails
+  oidc_issuer_uri                 = local.host_oidc[each.key].oidc_issuer_uri
+  oidc_attribute_mapping          = local.host_oidc[each.key].oidc_attribute_mapping
+  oidc_attribute_condition        = local.host_oidc[each.key].oidc_attribute_condition
+  wif_principal_subpaths          = local.host_oidc[each.key].wif_principal_subpaths
 }
 
 module "github" {

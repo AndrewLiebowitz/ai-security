@@ -512,3 +512,25 @@ def test_exists_primitive(cache: ArtifactCache) -> None:
   assert cache.exists(key)
   with pytest.raises(InvalidCacheKeyError):
     cache.exists("../outside")
+
+
+def test_clear_task_outputs_removes_only_target_task_outputs(
+    cache: ArtifactCache,
+) -> None:
+  # Missing prefix is a clean no-op.
+  cache.clear_task_outputs("find")
+
+  cache.put_bytes("tasks/find/input/manifest.json", b"{}")
+  cache.put_bytes("tasks/find/output/report.sarif", b"{}")
+  cache.put_bytes("tasks/find/output/receipt.json", b"{}")
+  cache.put_bytes("tasks/fix-1/output/receipt.json", b"{}")
+
+  cache.clear_task_outputs("find")
+
+  assert cache.exists("tasks/find/input/manifest.json")
+  assert not cache.exists("tasks/find/output/report.sarif")
+  assert not cache.exists("tasks/find/output/receipt.json")
+  assert cache.exists("tasks/fix-1/output/receipt.json")
+
+  with pytest.raises(InvalidCacheKeyError):
+    cache.clear_task_outputs("../escape")

@@ -32,7 +32,8 @@ resource "time_sleep" "wait_for_apis_and_iam" {
     google_artifact_registry_repository_iam_member.cloudbuild_ar_writer,
     google_project_iam_member.cloudbuild_storage_viewer,
     google_project_iam_member.cloudbuild_log_writer,
-    google_storage_bucket_iam_member.runner_reports_admin,
+    google_storage_bucket_iam_member.runner_reports_creator,
+    google_storage_bucket_iam_member.runner_reports_viewer,
     google_project_iam_member.service_accounts_log_writer,
     google_project_iam_member.runner_aiplatform_user,
   ]
@@ -53,11 +54,19 @@ resource "terraform_data" "cloud_build_runner_image" {
 
   provisioner "local-exec" {
     working_dir = local.repo_root
-    command     = "gcloud artifacts docker images describe ${local.runner_image_uri} --project=${var.project_id} >/dev/null 2>&1 || gcloud builds submit --config=cloudbuild.yaml --project=${var.project_id} --substitutions=_REGION=${var.region},_REPO_NAME=${google_artifact_registry_repository.docker_repo.repository_id},_IMAGE_TAG=initial ."
+    environment = {
+      RUNNER_IMAGE_URI = local.runner_image_uri
+      GCP_PROJECT_ID   = var.project_id
+      GCP_REGION       = var.region
+      AR_REPO_ID       = google_artifact_registry_repository.docker_repo.repository_id
+      CLOUDBUILD_SA    = google_service_account.cloudbuild_sa.id
+    }
+    command = "gcloud artifacts docker images describe \"$RUNNER_IMAGE_URI\" --project=\"$GCP_PROJECT_ID\" >/dev/null 2>&1 || gcloud builds submit --config=cloudbuild.yaml --project=\"$GCP_PROJECT_ID\" --service-account=\"$CLOUDBUILD_SA\" --substitutions=\"_REGION=$GCP_REGION,_REPO_NAME=$AR_REPO_ID,_IMAGE_TAG=initial\" ."
   }
 
   depends_on = [
     time_sleep.wait_for_apis_and_iam,
+    google_service_account.cloudbuild_sa,
     google_artifact_registry_repository.docker_repo,
     google_artifact_registry_repository_iam_member.cloudbuild_ar_writer,
     google_project_iam_member.cloudbuild_storage_viewer,

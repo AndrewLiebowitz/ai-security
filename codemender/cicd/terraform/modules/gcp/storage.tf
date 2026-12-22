@@ -12,11 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-data "google_project" "project" {
-  project_id = var.project_id
-  depends_on = [google_project_service.enabled_services["cloudresourcemanager.googleapis.com"]]
-}
-
 # Governing: docs/openspec/specs/tech/components/artifact-cache/spec.md#req-0005
 # Governing: docs/openspec/specs/tech/components/cloud-build/spec.md#req-0002
 # Governing: docs/openspec/specs/tech/components/terraform/spec.md#req-0005
@@ -73,19 +68,14 @@ resource "google_artifact_registry_repository" "docker_repo" {
 }
 
 locals {
-  default_cloudbuild_service_accounts = {
-    "legacy"  = "serviceAccount:${data.google_project.project.number}@cloudbuild.gserviceaccount.com"
-    "compute" = "serviceAccount:${data.google_project.project.number}-compute@developer.gserviceaccount.com"
+  # Grant build IAM strictly to the dedicated user-managed Cloud Build SA
+  # (compute.tf, Makefile, and cloudbuild.tf all submit builds with --service-account).
+  cloudbuild_service_accounts = {
+    "cloudbuild" = "serviceAccount:${google_service_account.cloudbuild_sa.email}"
   }
-  cloudbuild_service_accounts = merge(
-    local.default_cloudbuild_service_accounts,
-    {
-      "cloudbuild" = "serviceAccount:${google_service_account.cloudbuild_sa.email}"
-    }
-  )
 }
 
-# Grant Storage Object Viewer to both legacy & compute default Cloud Build service accounts (for source tarballs)
+# Grant Storage Object Viewer strictly to the dedicated Cloud Build SA (for source tarballs)
 resource "google_project_iam_member" "cloudbuild_storage_viewer" {
   for_each = local.cloudbuild_service_accounts
   project  = var.project_id

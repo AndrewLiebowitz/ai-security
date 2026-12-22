@@ -117,6 +117,12 @@ variable "auto_build_image" {
   default     = true
 }
 
+variable "use_least_privilege_vertex_role" {
+  type        = bool
+  description = "When true, creates a project-scoped custom IAM role granting strictly aiplatform.endpoints.predict instead of predefined roles/aiplatform.user (requires roles/iam.roleAdmin on the deploying principal)."
+  default     = false
+}
+
 # Governing: docs/openspec/specs/tech/components/cloud-build/spec.md#req-0003
 variable "cloudbuild_connection" {
   type        = string
